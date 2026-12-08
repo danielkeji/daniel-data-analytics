@@ -1,0 +1,133 @@
+{
+	"projectTitle": "Petrochemical Process Efficiency & Predictive Maintenance Analysis",
+	"tag": "PostgreSQL / Window Functions, CORR(), Confound Analysis",
+	"overview": {
+		"summary": "A systematic investigation into what actually drives yield and efficiency across three petrochemical units (Methanol, Ethylene, Ammonia), using ~10,000 sensor readings. Most tested variables — catalyst type, catalyst age, plant unit, ambient temperature — showed no meaningful effect, a finding as important as it is unglamorous. Two genuine signals emerged: sensor health as a predictor of vibration, and a modest reactor pressure optimum, confirmed only after ruling out a mass-balance confound.",
+		"metrics": [
+			{ "label": "Readings Analyzed", "value": "~10,000" },
+			{ "label": "Units Compared", "value": "3" },
+			{ "label": "Queries Run", "value": "20+" },
+			{ "label": "Real Effects Found", "value": "2 of 7 tested" }
+		]
+	},
+	"modules": [
+		{
+			"id": "health_vibration",
+			"title": "Sensor Health as a Predictor of Vibration",
+			"summary": "Sensor health index shows a consistent moderate negative correlation with vibration levels across all three units (r = -0.47 to -0.51) — as health declines, vibration rises. This held independently in every unit, suggesting sensor health could serve as an early warning signal ahead of vibration-related maintenance issues.",
+			"query": "SELECT\n  CASE\n    WHEN sensor_health_index < 0.5 THEN 'below 0.5'\n    WHEN sensor_health_index < 0.7 THEN '0.5-0.69'\n    WHEN sensor_health_index < 0.9 THEN '0.7-0.89'\n    ELSE '0.9+'\n  END AS health_bucket,\n  ROUND(AVG(vibration_level_mm_s)::numeric, 3) AS avg_vibration,\n  COUNT(*) AS readings\nFROM petrochemical_dataset\nGROUP BY health_bucket\nORDER BY health_bucket;",
+			"chartData": [
+				{ "healthBucket": "0.5-0.69", "avgVibration": 7.526, "readings": 1396 },
+				{ "healthBucket": "0.7-0.89", "avgVibration": 4.169, "readings": 6049 },
+				{ "healthBucket": "0.9+", "avgVibration": 3.532, "readings": 2555 }
+			],
+			"correlations": [
+				{ "unit": "Ethylene_Plant_01", "correlation": -0.4737 },
+				{ "unit": "Ammonia_Unit_02", "correlation": -0.5089 },
+				{ "unit": "Methanol_Complex_03", "correlation": -0.4935 }
+			]
+		},
+		{
+			"id": "pressure_optimum",
+			"title": "Reactor Pressure Optimum (Confound-Checked)",
+			"summary": "After controlling for feedstock flow — which stayed constant across all pressure buckets, ruling out a scale confound — reactor pressure shows a genuine but modest optimum around 28-32 bar. Conversion efficiency peaks at 0.146 versus 0.145 below 28 bar and 0.1448 above 36 bar, a real difference of roughly 0.8%.",
+			"query": "SELECT\n  CASE\n    WHEN reactor_pressure_bar < 28 THEN 'below 28 bar'\n    WHEN reactor_pressure_bar < 32 THEN '28-32 bar'\n    WHEN reactor_pressure_bar < 36 THEN '32-36 bar'\n    ELSE '36+ bar'\n  END AS pressure_bucket,\n  ROUND(AVG(feedstock_flow_m3h)::numeric, 1) AS avg_flow,\n  ROUND(AVG(product_yield_tons)::numeric, 2) AS avg_yield,\n  ROUND(AVG(product_yield_tons / NULLIF(feedstock_flow_m3h, 0))::numeric, 4) AS avg_conversion_ratio\nFROM petrochemical_dataset\nGROUP BY pressure_bucket\nORDER BY pressure_bucket;",
+			"chartData": [
+				{
+					"pressureBucket": "below 28 bar",
+					"avgFlow": 548.1,
+					"avgYield": 79.51,
+					"conversionRatio": 0.145
+				},
+				{
+					"pressureBucket": "28-32 bar",
+					"avgFlow": 551.6,
+					"avgYield": 80.52,
+					"conversionRatio": 0.146
+				},
+				{
+					"pressureBucket": "32-36 bar",
+					"avgFlow": 550.2,
+					"avgYield": 80.16,
+					"conversionRatio": 0.1457
+				},
+				{
+					"pressureBucket": "36+ bar",
+					"avgFlow": 551.4,
+					"avgYield": 79.84,
+					"conversionRatio": 0.1448
+				}
+			]
+		},
+		{
+			"id": "flow_confound",
+			"title": "Catching a Mass-Balance Illusion",
+			"summary": "Feedstock flow initially appeared to show a dramatic efficiency gain — absolute yield jumped from 68 to 106+ tons as flow increased. But checking conversion ratio (yield ÷ feedstock) reveals this is simple mass balance, not real efficiency: the ratio stays flat (0.145-0.148) across every flow level. More input just proportionally produces more output.",
+			"query": "SELECT\n  CASE\n    WHEN feedstock_flow_m3h < 500 THEN 'below 500'\n    WHEN feedstock_flow_m3h < 600 THEN '500-599'\n    WHEN feedstock_flow_m3h < 700 THEN '600-699'\n    ELSE '700+'\n  END AS flow_bucket,\n  ROUND(AVG(product_yield_tons)::numeric, 2) AS avg_yield,\n  ROUND(AVG(product_yield_tons / NULLIF(feedstock_flow_m3h, 0))::numeric, 4) AS conversion_ratio,\n  COUNT(*) AS readings\nFROM petrochemical_dataset\nGROUP BY flow_bucket\nORDER BY flow_bucket;",
+			"chartData": [
+				{
+					"flowBucket": "below 500",
+					"avgYield": 68.03,
+					"conversionRatio": 0.1456,
+					"readings": 2038
+				},
+				{
+					"flowBucket": "500-599",
+					"avgYield": 80.06,
+					"conversionRatio": 0.1454,
+					"readings": 5914
+				},
+				{
+					"flowBucket": "600-699",
+					"avgYield": 92.3,
+					"conversionRatio": 0.1464,
+					"readings": 1977
+				},
+				{
+					"flowBucket": "700+",
+					"avgYield": 106.52,
+					"conversionRatio": 0.1482,
+					"readings": 71
+				}
+			]
+		},
+		{
+			"id": "no_effect_summary",
+			"title": "Rigorously Tested, No Effect Found",
+			"summary": "Catalyst type, catalyst age, plant unit, and ambient temperature were all tested and showed no meaningful effect on yield or efficiency — differences fell within 1% across every comparison. Correctly identifying the absence of a signal is as valuable as finding one.",
+			"query": "-- Catalyst comparison\nSELECT catalyst_type, ROUND(AVG(product_yield_tons)::numeric, 2) AS avg_yield, COUNT(*) AS readings\nFROM petrochemical_dataset GROUP BY catalyst_type ORDER BY avg_yield DESC;\n\n-- Cross-unit efficiency\nSELECT unit_name, ROUND((SUM(product_yield_tons) / NULLIF(SUM(electricity_mwh), 0))::numeric, 4) AS yield_per_mwh\nFROM petrochemical_dataset GROUP BY unit_name;",
+			"tableData": [
+				{
+					"variable": "Catalyst Type",
+					"range": "80.11 - 80.27 tons avg yield",
+					"verdict": "No effect"
+				},
+				{
+					"variable": "Catalyst Age",
+					"range": "79.05 - 80.79 tons avg yield across age buckets",
+					"verdict": "No effect"
+				},
+				{
+					"variable": "Plant Unit (efficiency)",
+					"range": "3.554 - 3.576 yield/MWh",
+					"verdict": "No effect"
+				},
+				{
+					"variable": "Plant Unit (stability)",
+					"range": "0.1747 - 0.1764 coefficient of variation",
+					"verdict": "No effect"
+				},
+				{
+					"variable": "Ambient Temperature",
+					"range": "22.40 - 22.58 avg electricity use",
+					"verdict": "No effect"
+				},
+				{
+					"variable": "Valve Opening vs. Sensor Health",
+					"range": "r = -0.005 to 0.026",
+					"verdict": "No correlation"
+				}
+			]
+		}
+	]
+}

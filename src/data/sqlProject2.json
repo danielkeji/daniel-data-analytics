@@ -1,0 +1,242 @@
+{
+	"projectTitle": "Global Layoffs Data Cleaning & Exploratory Data Analysis",
+	"tag": "PostgreSQL / ETL Pipeline & Data Analytics",
+	"overview": {
+		"summary": "Full-cycle database project transforming raw, unformatted global layoff records into a standardized, duplicate-free relational dataset, followed by exploratory analysis to evaluate headcount reductions across industries, countries, and timeline trends.",
+		"metrics": [
+			{ "label": "Raw Records Imported", "value": "235" },
+			{ "label": "Cleaned Records Retained", "value": "178" },
+			{ "label": "Null Metric Rows Purged", "value": "57" },
+			{ "label": "Data Quality Accuracy", "value": "100%" },
+			{ "label": "Max Layoffs (Single Event)", "value": "12,000" },
+			{ "label": "Avg Layoffs per Event", "value": "237" },
+			{ "label": "Data Span", "value": "Mar 2020 – Mar 2023" }
+		]
+	},
+	"cleaningModules": [
+		{
+			"id": "duplicates",
+			"step": "Step 1",
+			"title": "Identifying & Removing Duplicates",
+			"problem": "Raw imported records contained duplicate entries across key parameters including company, location, date, and funding.",
+			"technique": "GROUP BY / HAVING Verification & SELECT DISTINCT Staging Table Creation",
+			"query": "-- Identify duplicate records\nSELECT\n    company,\n    location,\n    date,\n    funds_raised_millions,\n    COUNT(*) AS duplicates\nFROM\n    layoffs_staging\nGROUP BY\n    company,\n    location,\n    date,\n    funds_raised_millions\nHAVING\n    COUNT(*) > 1\nORDER BY\n    duplicates DESC;\n\n-- Create duplicate-free staging table\nCREATE TABLE world_layoff_duplicate_free AS\nSELECT\n    DISTINCT *\nFROM\n    layoffs_staging;\n\nDROP TABLE layoffs_staging;"
+		},
+		{
+			"id": "standardize",
+			"step": "Step 2",
+			"title": "Standardizing Text & Converting Data Types",
+			"problem": "Trailing spaces in company names, non-standardized labels ('Crypto%', 'United States.'), and date strings stored as text ('MM/DD/YYYY').",
+			"technique": "TRIM(), LIKE Pattern Updates, and to_date() Type Casting",
+			"query": "-- Trim whitespace from company names\nALTER TABLE world_layoff_duplicate_free\nALTER COLUMN company TYPE TEXT USING trim(company);\n\n-- Standardize industry naming\nUPDATE world_layoff_duplicate_free\nSET industry = 'Crypto'\nWHERE industry LIKE 'Crypto%';\n\n-- Standardize country names\nUPDATE world_layoff_duplicate_free\nSET country = 'United States'\nWHERE country LIKE 'United States%';\n\n-- Convert text column to native DATE type\nALTER TABLE world_layoff_duplicate_free\nALTER COLUMN date TYPE DATE USING to_date(date, 'MM/DD/YYYY');"
+		},
+		{
+			"id": "null_handling",
+			"step": "Step 3",
+			"title": "Imputing Missing Industry Values",
+			"problem": "Blank or NULL industry entries existed for companies where valid industry values were present in other records.",
+			"technique": "PostgreSQL Self-Update Join",
+			"query": "-- Populate blank/NULL industry values from existing company records\nUPDATE world_layoff_duplicate_free AS t1\nSET industry = t2.industry\nFROM world_layoff_duplicate_free t2\nWHERE\n    (t1.industry IS NULL OR t1.industry = '')\n    AND t2.industry IS NOT NULL;"
+		},
+		{
+			"id": "filtering",
+			"step": "Step 4",
+			"title": "Purging Unusable Records",
+			"problem": "Rows missing both total_laid_off and percentage_laid_off values provided no measurable data for downstream analysis.",
+			"technique": "Targeted Deletion",
+			"query": "-- Purge rows lacking quantitative metrics\nDELETE FROM world_layoff_duplicate_free\nWHERE\n    total_laid_off IS NULL\n    AND percentage_laid_off IS NULL;"
+		}
+	],
+	"edaModules": [
+		{
+			"id": "monthly_rolling",
+			"title": "Monthly Layoff Trends & Rolling Total",
+			"summary": "Tracks monthly layoff volume and cumulative rolling total across the full dataset. Late 2022 into early 2023 shows a sharp acceleration — the rolling total nearly doubled in three months, from roughly 176K in September 2022 to 383K by March 2023.",
+			"query": "WITH rolling_total_per_month AS (\n    SELECT to_char(date, 'YYYY-MM') AS month, SUM(total_laid_off) AS total_laid_off_per_month\n    FROM world_layoff_duplicate_free\n    WHERE to_char(date, 'YYYY-MM') IS NOT NULL\n    GROUP BY to_char(date, 'YYYY-MM')\n    ORDER BY 1\n)\nSELECT month, total_laid_off_per_month,\n    SUM(total_laid_off_per_month) OVER (ORDER BY month) AS rolling_total\nFROM rolling_total_per_month;",
+			"data": [
+				{ "month": "2020-03", "monthlyLayoffs": 9628, "rollingTotal": 9628 },
+				{ "month": "2020-04", "monthlyLayoffs": 26710, "rollingTotal": 36338 },
+				{ "month": "2020-05", "monthlyLayoffs": 25804, "rollingTotal": 62142 },
+				{ "month": "2020-06", "monthlyLayoffs": 7627, "rollingTotal": 69769 },
+				{ "month": "2020-07", "monthlyLayoffs": 7112, "rollingTotal": 76881 },
+				{ "month": "2020-08", "monthlyLayoffs": 1969, "rollingTotal": 78850 },
+				{ "month": "2020-09", "monthlyLayoffs": 609, "rollingTotal": 79459 },
+				{ "month": "2020-10", "monthlyLayoffs": 450, "rollingTotal": 79909 },
+				{ "month": "2020-11", "monthlyLayoffs": 237, "rollingTotal": 80146 },
+				{ "month": "2020-12", "monthlyLayoffs": 852, "rollingTotal": 80998 },
+				{ "month": "2021-01", "monthlyLayoffs": 6813, "rollingTotal": 87811 },
+				{ "month": "2021-02", "monthlyLayoffs": 868, "rollingTotal": 88679 },
+				{ "month": "2021-03", "monthlyLayoffs": 47, "rollingTotal": 88726 },
+				{ "month": "2021-04", "monthlyLayoffs": 261, "rollingTotal": 88987 },
+				{ "month": "2021-06", "monthlyLayoffs": 2434, "rollingTotal": 91421 },
+				{ "month": "2021-07", "monthlyLayoffs": 80, "rollingTotal": 91501 },
+				{ "month": "2021-08", "monthlyLayoffs": 1867, "rollingTotal": 93368 },
+				{ "month": "2021-09", "monthlyLayoffs": 161, "rollingTotal": 93529 },
+				{ "month": "2021-10", "monthlyLayoffs": 22, "rollingTotal": 93551 },
+				{ "month": "2021-11", "monthlyLayoffs": 2070, "rollingTotal": 95621 },
+				{ "month": "2021-12", "monthlyLayoffs": 1200, "rollingTotal": 96821 },
+				{ "month": "2022-01", "monthlyLayoffs": 510, "rollingTotal": 97331 },
+				{ "month": "2022-02", "monthlyLayoffs": 3685, "rollingTotal": 101016 },
+				{ "month": "2022-03", "monthlyLayoffs": 5714, "rollingTotal": 106730 },
+				{ "month": "2022-04", "monthlyLayoffs": 4128, "rollingTotal": 110858 },
+				{ "month": "2022-05", "monthlyLayoffs": 12885, "rollingTotal": 123743 },
+				{ "month": "2022-06", "monthlyLayoffs": 17394, "rollingTotal": 141137 },
+				{ "month": "2022-07", "monthlyLayoffs": 16223, "rollingTotal": 157360 },
+				{ "month": "2022-08", "monthlyLayoffs": 13055, "rollingTotal": 170415 },
+				{ "month": "2022-09", "monthlyLayoffs": 5881, "rollingTotal": 176296 },
+				{ "month": "2022-10", "monthlyLayoffs": 17406, "rollingTotal": 193702 },
+				{ "month": "2022-11", "monthlyLayoffs": 53451, "rollingTotal": 247153 },
+				{ "month": "2022-12", "monthlyLayoffs": 10329, "rollingTotal": 257482 },
+				{ "month": "2023-01", "monthlyLayoffs": 84714, "rollingTotal": 342196 },
+				{ "month": "2023-02", "monthlyLayoffs": 36493, "rollingTotal": 378689 },
+				{ "month": "2023-03", "monthlyLayoffs": 4470, "rollingTotal": 383159 }
+			]
+		},
+		{
+			"id": "top_companies",
+			"title": "Top Companies by Total Layoffs",
+			"summary": "Identifies companies with the highest cumulative headcount reductions across the full dataset.",
+			"query": "SELECT company, SUM(total_laid_off) AS company_total_laid_off\nFROM world_layoff_duplicate_free\nGROUP BY company\nORDER BY 2 DESC;",
+			"data": [
+				{ "company": "Amazon", "layoffs": 18150 },
+				{ "company": "Google", "layoffs": 12000 },
+				{ "company": "Meta", "layoffs": 11000 },
+				{ "company": "Salesforce", "layoffs": 10090 },
+				{ "company": "Microsoft", "layoffs": 10000 },
+				{ "company": "Philips", "layoffs": 10000 },
+				{ "company": "Ericsson", "layoffs": 8500 },
+				{ "company": "Uber", "layoffs": 7585 }
+			]
+		},
+		{
+			"id": "industry_totals",
+			"title": "Layoffs Impact by Industry",
+			"summary": "Aggregates total layoffs across key industry sectors to locate market turbulence hotspots.",
+			"query": "SELECT industry, SUM(total_laid_off) AS industry_total_laid_off\nFROM world_layoff_duplicate_free\nWHERE total_laid_off IS NOT NULL\nGROUP BY industry\nORDER BY 2 DESC;",
+			"data": [
+				{ "industry": "Consumer", "layoffs": 44782 },
+				{ "industry": "Retail", "layoffs": 43613 },
+				{ "industry": "Other", "layoffs": 36289 },
+				{ "industry": "Transportation", "layoffs": 31248 },
+				{ "industry": "Finance", "layoffs": 28344 },
+				{ "industry": "Healthcare", "layoffs": 25953 },
+				{ "industry": "Food", "layoffs": 22855 },
+				{ "industry": "Real Estate", "layoffs": 17565 }
+			]
+		},
+		{
+			"id": "country_totals",
+			"title": "Layoffs Impact by Country",
+			"summary": "Aggregates total layoffs by country, revealing the United States accounts for the overwhelming majority of reported reductions in this dataset.",
+			"query": "SELECT country, SUM(total_laid_off) AS total_laid_off\nFROM world_layoff_duplicate_free\nWHERE total_laid_off IS NOT NULL\nGROUP BY country\nORDER BY 2 DESC;",
+			"data": [
+				{ "country": "United States", "layoffs": 256559 },
+				{ "country": "India", "layoffs": 35993 },
+				{ "country": "Netherlands", "layoffs": 17220 },
+				{ "country": "Sweden", "layoffs": 11264 },
+				{ "country": "Brazil", "layoffs": 10391 },
+				{ "country": "Germany", "layoffs": 8701 },
+				{ "country": "United Kingdom", "layoffs": 6398 },
+				{ "country": "Canada", "layoffs": 6319 }
+			]
+		},
+		{
+			"id": "full_shutdowns",
+			"title": "Companies That Shut Down Entirely",
+			"summary": "Filtering for 100% workforce reduction reveals over 100 companies that didn't just downsize — they closed completely. Many shutdown events have no reported headcount, showing a real gap in disclosure even as the event itself was total.",
+			"query": "SELECT *\nFROM world_layoff_duplicate_free\nWHERE percentage_laid_off::FLOAT = 1\nORDER BY total_laid_off DESC;",
+			"data": [
+				{
+					"company": "Katerra",
+					"industry": "Construction",
+					"totalLaidOff": 2434,
+					"date": "2021-06-01"
+				},
+				{
+					"company": "Butler Hospitality",
+					"industry": "Food",
+					"totalLaidOff": 1000,
+					"date": "2022-07-08"
+				},
+				{
+					"company": "Deliv",
+					"industry": "Retail",
+					"totalLaidOff": 669,
+					"date": "2020-05-13"
+				},
+				{
+					"company": "Jump",
+					"industry": "Transportation",
+					"totalLaidOff": 500,
+					"date": "2020-05-07"
+				},
+				{
+					"company": "SEND",
+					"industry": "Food",
+					"totalLaidOff": 300,
+					"date": "2022-05-04"
+				},
+				{
+					"company": "HOOQ",
+					"industry": "Consumer",
+					"totalLaidOff": 250,
+					"date": "2020-03-27"
+				},
+				{
+					"company": "Stoqo",
+					"industry": "Food",
+					"totalLaidOff": 250,
+					"date": "2020-04-25"
+				},
+				{
+					"company": "Stay Alfred",
+					"industry": "Travel",
+					"totalLaidOff": 221,
+					"date": "2020-05-20"
+				},
+				{
+					"company": "Britishvolt",
+					"industry": "Transportation",
+					"totalLaidOff": 206,
+					"date": "2023-01-17"
+				},
+				{
+					"company": "Planetly",
+					"industry": "Other",
+					"totalLaidOff": 200,
+					"date": "2022-11-04"
+				}
+			]
+		},
+		{
+			"id": "top_per_year",
+			"title": "Top 5 Companies by Layoffs, Per Year",
+			"summary": "Ranking the top 5 companies each year reveals a shift in who drove layoffs: pandemic-era 2020 was led by ride-share and travel (Uber, Booking.com), while 2022-2023 was dominated by large tech platforms (Meta, Amazon, Google) undergoing post-pandemic correction.",
+			"query": "WITH company_year(company, year, total_laid_off) AS (\n    SELECT company, EXTRACT(YEAR FROM date) AS year, SUM(total_laid_off) AS total_laid_off\n    FROM world_layoff_duplicate_free\n    WHERE total_laid_off IS NOT NULL\n    GROUP BY company, year\n), company_year_rank AS (\n    SELECT *, DENSE_RANK() OVER (PARTITION BY year ORDER BY total_laid_off DESC) AS rank_per_year\n    FROM company_year\n    WHERE year IS NOT NULL\n)\nSELECT * FROM company_year_rank WHERE rank_per_year <= 5",
+			"data": [
+				{ "company": "Uber", "year": 2020, "layoffs": 7525, "rank": 1 },
+				{ "company": "Booking.com", "year": 2020, "layoffs": 4375, "rank": 2 },
+				{ "company": "Groupon", "year": 2020, "layoffs": 2800, "rank": 3 },
+				{ "company": "Swiggy", "year": 2020, "layoffs": 2250, "rank": 4 },
+				{ "company": "Airbnb", "year": 2020, "layoffs": 1900, "rank": 5 },
+				{ "company": "Bytedance", "year": 2021, "layoffs": 3600, "rank": 1 },
+				{ "company": "Katerra", "year": 2021, "layoffs": 2434, "rank": 2 },
+				{ "company": "Zillow", "year": 2021, "layoffs": 2000, "rank": 3 },
+				{ "company": "Instacart", "year": 2021, "layoffs": 1877, "rank": 4 },
+				{ "company": "WhiteHat Jr", "year": 2021, "layoffs": 1800, "rank": 5 },
+				{ "company": "Meta", "year": 2022, "layoffs": 11000, "rank": 1 },
+				{ "company": "Amazon", "year": 2022, "layoffs": 10150, "rank": 2 },
+				{ "company": "Cisco", "year": 2022, "layoffs": 4100, "rank": 3 },
+				{ "company": "Peloton", "year": 2022, "layoffs": 4084, "rank": 4 },
+				{ "company": "Carvana", "year": 2022, "layoffs": 4000, "rank": 5 },
+				{ "company": "Philips", "year": 2022, "layoffs": 4000, "rank": 5 },
+				{ "company": "Google", "year": 2023, "layoffs": 12000, "rank": 1 },
+				{ "company": "Microsoft", "year": 2023, "layoffs": 10000, "rank": 2 },
+				{ "company": "Ericsson", "year": 2023, "layoffs": 8500, "rank": 3 },
+				{ "company": "Amazon", "year": 2023, "layoffs": 8000, "rank": 4 },
+				{ "company": "Salesforce", "year": 2023, "layoffs": 8000, "rank": 4 },
+				{ "company": "Dell", "year": 2023, "layoffs": 6650, "rank": 5 }
+			]
+		}
+	]
+}

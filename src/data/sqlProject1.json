@@ -1,0 +1,166 @@
+{
+	"projectTitle": "Data Analyst Job Market & Compensation Intelligence",
+	"tag": "PostgreSQL / Multi-Query Business Intelligence",
+	"modules": [
+		{
+			"id": "demand",
+			"title": "Most In-Demand Skills",
+			"summary": "Identifies the core foundational skills most frequently requested across remote Data Analyst job postings. High demand indicates maximum market liquidity and job stability.",
+			"query": "SELECT\n    skills_dim.skills,\n    COUNT(skills_job_dim.job_id) AS demand_count\nFROM\n    job_postings_fact\n    INNER JOIN skills_job_dim USING (job_id)\n    INNER JOIN skills_dim USING (skill_id)\nWHERE\n    job_title_short = 'Data Analyst'\n    AND job_postings_fact.job_work_from_home = TRUE\nGROUP BY\n    skills_dim.skills\nORDER BY\n    demand_count DESC\nLIMIT 5;",
+			"data": [
+				{ "skill": "SQL", "count": 7291 },
+				{ "skill": "Excel", "count": 4611 },
+				{ "skill": "Python", "count": 4330 },
+				{ "skill": "Tableau", "count": 3745 },
+				{ "skill": "Power BI", "count": 2609 }
+			]
+		},
+		{
+			"id": "roles",
+			"title": "Top-Paying Job Postings",
+			"summary": "Highlights individual remote job opportunities offering premium salaries ($184k–$255k+), mapping the required technology stacks associated with top compensation tiers.",
+			"query": "WITH top_paying_jobs AS (\n    SELECT\n        job_id,\n        job_title,\n        name AS company_name,\n        salary_year_avg\n    FROM\n        job_postings_fact\n        LEFT JOIN company_dim USING (company_id)\n    WHERE\n        job_title_short = 'Data Analyst'\n        AND job_location = 'Anywhere'\n        AND salary_year_avg IS NOT NULL\n    ORDER BY\n        salary_year_avg DESC\n    LIMIT 10\n)\nSELECT\n    top_paying_jobs.*,\n    skills\nFROM\n    top_paying_jobs\n    INNER JOIN skills_job_dim USING (job_id)\n    INNER JOIN skills_dim USING (skill_id)\nORDER BY\n    salary_year_avg DESC;",
+			"data": [
+				{
+					"company": "AT&T",
+					"role": "Associate Director - Data Insights",
+					"salary": "$255,830",
+					"skills": ["SQL", "Python", "Azure", "Databricks", "PySpark"]
+				},
+				{
+					"company": "Pinterest",
+					"role": "Data Analyst, Marketing",
+					"salary": "$232,423",
+					"skills": ["SQL", "Python", "R", "Hadoop", "Tableau"]
+				},
+				{
+					"company": "UCLA Health",
+					"role": "Data Analyst (Hybrid/Remote)",
+					"salary": "$217,000",
+					"skills": ["SQL", "Oracle", "Tableau", "Crystal"]
+				},
+				{
+					"company": "SmartAsset",
+					"role": "Principal Data Analyst",
+					"salary": "$205,000",
+					"skills": ["SQL", "Python", "Snowflake", "Pandas", "NumPy"]
+				}
+			]
+		},
+		{
+			"id": "companies",
+			"title": "Top-Paying Employers",
+			"summary": "Ranks employers offering the highest median annual salaries for remote analytical roles, revealing corporate leaders investing heavily in data talent.",
+			"query": "SELECT\n    job_id,\n    job_title,\n    name AS company_name,\n    salary_year_avg\nFROM\n    job_postings_fact\n    LEFT JOIN company_dim USING (company_id)\nWHERE\n    job_title_short = 'Data Analyst'\n    AND job_location = 'Anywhere'\n    AND salary_year_avg IS NOT NULL\nORDER BY\n    salary_year_avg DESC\nLIMIT 10;",
+			"data": [
+				{
+					"company": "AT&T",
+					"role": "Associate Director - Data Insights",
+					"salary": "$255,830"
+				},
+				{
+					"company": "Pinterest",
+					"role": "Data Analyst, Marketing",
+					"salary": "$232,423"
+				},
+				{
+					"company": "UCLA Health",
+					"role": "Data Analyst (Hybrid/Remote)",
+					"salary": "$217,000"
+				},
+				{
+					"company": "SmartAsset",
+					"role": "Principal Data Analyst",
+					"salary": "$205,000"
+				},
+				{
+					"company": "Inclusively",
+					"role": "Director, Data Analyst",
+					"salary": "$189,309"
+				}
+			]
+		},
+		{
+			"id": "optimal",
+			"title": "Optimal Skills (Demand vs. Salary)",
+			"summary": "Evaluates the sweet spot for strategic career growth by balancing high demand (>50 postings) against high average compensation. Identifies skills that offer both security and financial ROI.",
+			"query": "WITH skill_demand AS (\n    SELECT\n        skills_dim.skill_id,\n        skills_dim.skills,\n        COUNT(skills_job_dim.job_id) AS demand_count\n    FROM\n        job_postings_fact\n        INNER JOIN skills_job_dim USING (job_id)\n        INNER JOIN skills_dim USING (skill_id)\n    WHERE\n        job_title_short = 'Data Analyst'\n        AND salary_year_avg IS NOT NULL\n        AND job_work_from_home = TRUE\n    GROUP BY\n        skills_dim.skill_id\n),\naverage_salary AS (\n    SELECT\n        skills_job_dim.skill_id,\n        ROUND(AVG(salary_year_avg), 2) AS avg_salary\n    FROM\n        job_postings_fact\n        INNER JOIN skills_job_dim USING (job_id)\n        INNER JOIN skills_dim USING (skill_id)\n    WHERE\n        job_title_short = 'Data Analyst'\n        AND salary_year_avg IS NOT NULL\n        AND job_work_from_home = TRUE\n    GROUP BY\n        skills_job_dim.skill_id\n)\nSELECT\n    skill_demand.skill_id,\n    skill_demand.skills,\n    demand_count,\n    avg_salary\nFROM\n    skill_demand\n    INNER JOIN average_salary USING(skill_id)\nWHERE\n    demand_count > 50\nORDER BY\n    avg_salary DESC,\n    demand_count DESC\nLIMIT 25;",
+			"data": [
+				{
+					"skill": "Python",
+					"demand": 236,
+					"rawSalary": 101397,
+					"avgSalary": "$101,397"
+				},
+				{
+					"skill": "R",
+					"demand": 148,
+					"rawSalary": 100499,
+					"avgSalary": "$100,499"
+				},
+				{
+					"skill": "Tableau",
+					"demand": 230,
+					"rawSalary": 99288,
+					"avgSalary": "$99,288"
+				},
+				{
+					"skill": "Power BI",
+					"demand": 110,
+					"rawSalary": 97431,
+					"avgSalary": "$97,431"
+				},
+				{
+					"skill": "SQL",
+					"demand": 398,
+					"rawSalary": 97237,
+					"avgSalary": "$97,237"
+				},
+				{
+					"skill": "Excel",
+					"demand": 256,
+					"rawSalary": 87288,
+					"avgSalary": "$87,288"
+				}
+			]
+		},
+		{
+			"id": "top_paying_skills",
+			"title": "Top-Paying Niche Skills",
+			"summary": "Examines specialized skills (big data platforms, version control, ML frameworks) that command high salary ceilings regardless of total job posting volume.",
+			"query": "SELECT\n    skills_dim.skills,\n    ROUND(AVG(job_postings_fact.salary_year_avg), 2) AS average_salary\nFROM\n    job_postings_fact\n    INNER JOIN skills_job_dim USING (job_id)\n    INNER JOIN skills_dim USING (skill_id)\nWHERE\n    job_title_short = 'Data Analyst'\n    AND job_postings_fact.salary_year_avg IS NOT NULL\n    AND job_postings_fact.job_work_from_home = TRUE\nGROUP BY\n    skills_dim.skills\nORDER BY\n    average_salary DESC\nLIMIT 25;",
+			"data": [
+				{
+					"skill": "PySpark",
+					"salary": "$208,172.25",
+					"category": "Big Data Engineering"
+				},
+				{
+					"skill": "Bitbucket",
+					"salary": "$189,154.50",
+					"category": "Version Control"
+				},
+				{
+					"skill": "Couchbase / Watson",
+					"salary": "$160,515.00",
+					"category": "NoSQL / AI Platforms"
+				},
+				{
+					"skill": "DataRobot / GitLab",
+					"salary": "$154,500.00+",
+					"category": "MLOps / DevOps"
+				},
+				{
+					"skill": "Pandas / NumPy",
+					"salary": "$143,500 - $151,800",
+					"category": "Advanced Python Analytics"
+				},
+				{
+					"skill": "Databricks",
+					"salary": "$141,906.60",
+					"category": "Lakehouse Analytics"
+				}
+			]
+		}
+	]
+}
